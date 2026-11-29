@@ -46,12 +46,12 @@
     </a>
     <nav class="tabs" id="tabs" aria-label="Dashboard sections">
       <button data-view="overview" class="active"><span class="l">Overview</span><span class="s">Overview</span></button>
+      <button data-view="screener" class="tab-star" title="Look up a stock and size a trade against the IPS"><span class="l"><i aria-hidden="true">⚡</i> Screener &amp; Trade Lab</span><span class="s"><i aria-hidden="true">⚡</i> Trade Lab</span></button>
       <button data-view="returns"><span class="l">Performance</span><span class="s">Perform.</span></button>
       <button data-view="allocation"><span class="l">Weighting</span><span class="s">Weights</span></button>
       <button data-view="performance"><span class="l">Gain Since Buy</span><span class="s">Gains</span></button>
       <button data-view="risk"><span class="l">Risk</span><span class="s">Risk</span></button>
       <button data-view="holdings"><span class="l">Holdings</span><span class="s">Holdings</span></button>
-      <button data-view="screener"><span class="l">Screener &amp; Trade Lab</span><span class="s">Trade Lab</span></button>
       <button data-view="data"><span class="l">Master Copy</span><span class="s">Master</span></button>
     </nav>
     <div class="top-right">
@@ -89,6 +89,11 @@
     </div>
     <div class="card"><div class="card-head"><h2>Asset mix</h2><span class="hint">Share of total fund value</span></div><div id="chAssetMix" class="chart short"></div></div>
   </div>
+
+  <form class="card mt tl-cta" id="tlCta" autocomplete="off">
+    <div class="tl-cta-t"><span class="tl-tag">⚡ Screener &amp; Trade Lab</span><h2>Pitching a stock? Size the trade.</h2><p>See how many shares fit the IPS limits, what it does to our sector weights and cash — before anything is bought.</p></div>
+    <div class="tl-cta-f"><div style="position:relative;flex:1;min-width:0"><input class="input" id="tlCtaQ" placeholder="Ticker or company (e.g. NVDA, T-Mobile)" aria-label="Stock to open in Trade Lab" /><div class="suggest" id="tlCtaSug"></div></div><button class="btn primary" type="submit">Open in Trade Lab →</button></div>
+  </form>
 
   <div class="grid g-4 mt" id="kpiTiles"></div>
   <div class="ac-strip-slot mt" aria-label="How the fund is split"></div>

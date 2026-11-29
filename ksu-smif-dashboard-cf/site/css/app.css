@@ -770,3 +770,74 @@ body:has(.modal-bg.open) .sc-fab, body:has(.modal-bg.open) .to-top { display: no
 
 .imp-chart { height: 440px; margin-top: 6px; }
 @media (max-width: 600px) { .imp-chart { height: 480px; } }
+
+/* Screener & Trade Lab: the analysts' main tool, highlighted */
+nav.tabs button.tab-star:not(.active) { color: var(--gold-text); background: rgba(255,198,41,.10); box-shadow: inset 0 0 0 1px rgba(255,198,41,.55); }
+nav.tabs button.tab-star:not(.active):hover { background: rgba(255,198,41,.18); color: var(--ink); }
+nav.tabs button.tab-star i { font-style: normal; margin-right: 2px; }
+.tl-cta { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; border: 1px solid rgba(255,198,41,.45); background: linear-gradient(100deg, rgba(255,198,41,.12), rgba(255,198,41,.03) 60%); }
+.tl-cta-t { flex: 1 1 380px; min-width: 0; }
+.tl-cta .tl-tag { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--gold-text); }
+.tl-cta h2 { margin: 4px 0 6px; font-size: 20px; }
+.tl-cta p { margin: 0; font-size: 13px; color: var(--ink-2); line-height: 1.5; }
+.tl-cta-f { flex: 1 1 420px; display: flex; gap: 10px; min-width: 0; }
+.tl-cta-f .input { width: 100%; text-transform: none; }
+.tl-cta-f .btn { white-space: nowrap; }
+@media (max-width: 600px) { .tl-cta-f { flex-direction: column; } .tl-cta-f .btn { width: 100%; justify-content: center; } }
+
+/* Scrappy: suggested next questions */
+.sc-next { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 10px; padding-left: 2px; animation: scNext .35s ease-out both; }
+.sc-next .sc-chip { text-align: left; }
+.sc-next .sc-chip.more { border-color: rgba(255,198,41,.55); color: var(--gold-text); }
+@keyframes scNext { from { opacity: 0; transform: translateY(4px); } }
+
+/* Trade impact: analyst topline vs committee detail */
+.pitch-head, .committee-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 6px 0 10px; }
+.imp-tag { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #111; background: var(--gold); border-radius: 999px; padding: 3px 10px; }
+.imp-tag.dim { color: var(--ink-2); background: rgba(var(--fg), .08); }
+.pitch-head .hint, .committee-head .hint { font-size: 12px; color: var(--muted); }
+.committee-head { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 22px; }
+.ps-wrap { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.ps-card { border: 1px solid rgba(255,198,41,.45); background: linear-gradient(160deg, rgba(255,198,41,.10), rgba(255,198,41,.02)); border-radius: 14px; padding: 16px 18px; }
+.ps-sec { font-size: 13px; font-weight: 800; color: var(--gold-text); text-transform: uppercase; letter-spacing: .05em; }
+.ps-big { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin: 6px 0 12px; font-variant-numeric: tabular-nums; }
+.ps-big span { font-size: 26px; font-weight: 700; color: var(--ink-2); }
+.ps-big i { font-style: normal; font-size: 22px; color: var(--muted); }
+.ps-big b { font-size: 38px; font-weight: 800; color: var(--ink); line-height: 1; }
+.ps-big em { font-style: normal; font-size: 13px; color: var(--ink-2); flex-basis: 100%; }
+.ps-big em strong { margin-left: 6px; }
+.ps-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.ps-facts > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ps-facts small { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.ps-facts b { font-size: 15px; } .ps-facts span { font-size: 12px; color: var(--ink-2); }
+.ps-ips.ok { color: var(--up); } .ps-ips.warn { color: var(--gold-text); } .ps-ips.bad { color: var(--down); }
+.ps-ips { font-size: 13px !important; }
+.ps-stock { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: baseline; padding-top: 10px; font-size: 13px; color: var(--ink-2); }
+.ps-stock b.up, .ps-stock b.down { font-size: 14px; }
+.ps-copy { display: flex; gap: 12px; align-items: flex-start; margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: rgba(var(--fg), .04); border: 1px dashed var(--line); }
+.ps-copy p { flex: 1; margin: 0; font-size: 13px; line-height: 1.55; color: var(--ink); }
+.ps-copy .btn { flex: 0 0 auto; white-space: nowrap; }
+@media (max-width: 600px) { .ps-facts { grid-template-columns: 1fr 1fr; } .ps-copy { flex-direction: column; } }
+
+/* simpler analyst cards */
+.ps-card { padding: 16px 20px; }
+.ps-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; font-size: 14px; color: var(--ink-2); }
+.ps-head b { font-size: 16px; }
+.ps-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px 20px; margin-top: 12px; }
+.ps-two > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ps-two small { font-size: 12px; color: var(--muted); }
+.ps-two b { font-size: 30px; font-weight: 800; line-height: 1.1; color: var(--ink); font-variant-numeric: tabular-nums; }
+.ps-two b.ps-over { color: var(--gold-text); } .ps-two b.ps-under { color: var(--blue); }
+.ps-two span { font-size: 13px; color: var(--ink-2); }
+@media (max-width: 600px) { .ps-two b { font-size: 24px; } }
+.imp-mix.imp-split { border-top: 1px solid var(--line); margin-top: 22px; padding-top: 16px; }
+
+.ps-total { margin-top: 12px; border: 1.5px solid var(--gold); border-radius: 14px; padding: 16px 20px; background: rgba(255,198,41,.14); }
+.ps-total .ps-head b { color: var(--ink); }
+.ps-tot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px 28px; margin-top: 12px; }
+.ps-tot-grid small { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.ps-tot-grid p { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; margin: 0; padding: 6px 0; border-top: 1px solid var(--line); }
+.ps-tot-grid p span { font-size: 13px; font-weight: 600; color: var(--ink-2); min-width: 0; flex: 1 1 120px; }
+.ps-tot-grid p b { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.ps-tot-grid p b.ps-over { color: var(--gold-text); } .ps-tot-grid p b.ps-under { color: var(--blue); }
+.ps-tot-grid p em { font-style: normal; font-size: 12px; color: var(--muted); }

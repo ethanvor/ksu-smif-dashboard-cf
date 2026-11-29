@@ -1652,8 +1652,7 @@ function syncTradePanel() {
     <div><span>Est. ${t.side === 'buy' ? 'cost' : 'proceeds'}</span><b>${fmt.usd(t.amount)}</b></div>
     <div><span>Trade size · % of total fund</span><b>${fmt.pct(t.amount / t.ac.total, 2)}</b></div>
     <div><span>${s.symbol} · % of total fund</span><b>${fmt.pct(t.ac.rows.find((r) => r.ticker === s.symbol)?.weight || 0, 2)} → ${fmt.pct(nr?.weight || 0, 2)}</b></div>
-    ${gicsCalcRows(s, t.ac, ac)}
-    <div><span>Cash</span><b class="${ac.cash < 0 ? 'down' : ''}">${fmt.usd(t.ac.cash)} → ${fmt.usd(ac.cash)}</b></div>`;
+    ${gicsCalcRows(s, t.ac, ac)}`;
   btn.disabled = false;
   btn.textContent = `Add ${t.side === 'buy' ? 'buy' : 'sell'} of ${fmt.n(t.shares)} ${s.symbol} to ticket`;
 }
@@ -1683,6 +1682,40 @@ function gicsCalcRows(s, b, a) {
 }
 
 // pop-up: everything the ticket would change
+// ---------- the analyst's topline: two numbers per trade, then the combined effect ----------
+// 1) the stock's share of the total fund, 2) its sector's over/underweight vs the S&P 500 (signed: − = underweight)
+function pitchSummaryHTML(before, after, bw) {
+  const wOf = (m, t) => m.rows.find((r) => r.ticker === t)?.weight || 0;
+  const tilt = (d) => (Math.abs(d) < 0.0005 ? 'In line (0.0 pts)' : `${d > 0 ? '+' : '−'}${Math.abs(d * 100).toFixed(1)} pts ${d > 0 ? 'overweight' : 'underweight'}`);
+  const cls2 = (d) => (d > 0.0005 ? 'ps-over' : d < -0.0005 ? 'ps-under' : '');
+  const multi = S.trades.length > 1;
+  const cards = S.trades.map((t) => {
+    // each card shows that trade on its own, against today's portfolio
+    const one = multi ? computePortfolio(applyTrades(S.base, [t]).port, simMarket()) : after;
+    const w0 = wOf(before, t.ticker), w1 = wOf(one, t.ticker), sec = t.sector, isEq = bw[sec] != null;
+    const d0 = isEq ? (before.sectors[sec]?.wEq || 0) - bw[sec] : 0, d1 = isEq ? (one.sectors[sec]?.wEq || 0) - bw[sec] : 0;
+    return `<div class="ps-card">
+      <div class="ps-head"><b class="${t.side === 'buy' ? 'up' : 'down'}">${t.side === 'buy' ? 'Buy' : 'Sell'} ${fmt.n(t.shares)} ${esc(t.ticker)}</b><span>${fmt.usd(t.shares * t.price)}${isEq ? ' · ' + esc(sec) : ''}</span></div>
+      <div class="ps-two">
+        <div><small>${esc(t.ticker)} · share of total fund</small><b>${fmt.pct(w1, 1)}</b><span>was ${fmt.pct(w0, 1)}</span></div>
+        ${isEq ? `<div><small>${esc(sec)} vs S&amp;P 500</small><b class="${cls2(d1)}">${tilt(d1)}</b><span>was ${tilt(d0)}</span></div>` : ''}
+      </div></div>`;
+  }).join('');
+  if (!multi) return `<div class="ps-wrap">${cards}</div>`;
+  // combined: every ticker and every sector the ticket touches, all trades applied together
+  const tickers = [...new Set(S.trades.map((t) => t.ticker))];
+  const secs = [...new Set(S.trades.map((t) => t.sector).filter((x) => bw[x] != null))];
+  const buys = S.trades.filter((t) => t.side === 'buy').reduce((x, t) => x + t.shares * t.price, 0);
+  const sells = S.trades.filter((t) => t.side === 'sell').reduce((x, t) => x + t.shares * t.price, 0);
+  return `<div class="ps-wrap">${cards}</div>
+    <div class="ps-total">
+      <div class="ps-head"><b>Total impact · all ${S.trades.length} trades</b><span>${[buys ? `${fmt.usd(buys)} bought` : '', sells ? `${fmt.usd(sells)} sold` : ''].filter(Boolean).join(' · ')}</span></div>
+      <div class="ps-tot-grid">
+        <div><small>Share of total fund</small>${tickers.map((t) => `<p><span>${esc(t)}</span><b>${fmt.pct(wOf(after, t), 1)}</b><em>was ${fmt.pct(wOf(before, t), 1)}</em></p>`).join('')}</div>
+        ${secs.length ? `<div><small>Sector vs S&amp;P 500</small>${secs.map((x) => { const d0 = (before.sectors[x]?.wEq || 0) - bw[x], d1 = (after.sectors[x]?.wEq || 0) - bw[x]; return `<p><span>${esc(x)}</span><b class="${cls2(d1)}">${tilt(d1)}</b><em>was ${tilt(d0)}</em></p>`; }).join('')}</div>` : ''}
+      </div>
+    </div>`;
+}
 function openImpactPopup() {
   if (!S.trades.length) return toast('Add a trade first');
   renderImpact();
@@ -1705,12 +1738,8 @@ function openImpactPopup() {
   }).join('');
   const b = modal(`<h2>Trade impact</h2>
     <p style="margin-top:-4px">${S.trades.length} trade${S.trades.length > 1 ? 's' : ''} on the ticket: ${S.trades.map((t) => `<b class="${t.side === 'buy' ? 'up' : 'down'}">${t.side === 'buy' ? '+' : '−'}${fmt.n(t.shares)} ${esc(t.ticker)}</b>`).join(', ')}</p>
-    <div class="tr-sum">
-      <div><small>Cost of buys</small><b>${fmt.usd(buys)}</b><div class="sub">${fmt.pct(buys / before.total, 2)} of the total fund</div></div>
-      <div><small>Sale proceeds</small><b>${fmt.usd(sells)}</b><div class="sub">${fmt.pct(sells / before.total, 2)} of the total fund</div></div>
-      <div><small>Cash</small><b class="${after.cash < 0 ? 'down' : ''}">${fmt.usd(before.cash)} → ${fmt.usd(after.cash)}</b><div class="sub">${after.cash < 0 ? 'Not enough cash — buys are paid from cash only' : `${fmt.pct(after.cash / after.total, 1)} of the total fund after`}</div></div>
-    </div>
-    <div class="imp-mix"><span>Equities</span><b>${fmt.pct(before.eqValue / before.total, 1)} → ${fmt.pct(after.eqValue / after.total, 1)}</b><span>of the total fund</span><span class="imp-sep">·</span><span>Stocks</span><b>${fmt.usd(before.eqValue)} → ${fmt.usd(after.eqValue)}</b></div>
+    ${pitchSummaryHTML(before, after, bw)}
+    <div class="imp-mix imp-split"><span>Equities</span><b>${fmt.pct(before.eqValue / before.total, 1)} → ${fmt.pct(after.eqValue / after.total, 1)}</b><span>of the total fund</span><span class="imp-sep">·</span><span>Stocks</span><b>${fmt.usd(before.eqValue)} → ${fmt.usd(after.eqValue)}</b></div>
     <div class="row mt" style="justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap">
       <h3 style="margin:0">Over / under-weight vs S&amp;P 500 — before &amp; after</h3><span style="font-size:12px;color:var(--muted)">SMIF minus S&amp;P, % of equities, pts</span>
     </div>
@@ -1806,7 +1835,6 @@ function renderImpact() {
   let h = `<div class="impact-row" style="font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.06em"><div>Metric</div><div style="text-align:right">Now</div><div></div><div style="text-align:right">After</div></div>`;
   h += row('Total fund value', fmt.usd(before.total), fmt.usd(after.total));
   h += row('Number of positions', before.rows.length, after.rows.length);
-  h += row('Cash', `${fmt.usd(before.cash)} (${fmt.pct(before.cash / before.total)})`, `${fmt.usd(after.cash)} (${fmt.pct(after.cash / after.total)})`, 'Buys are paid from cash only; sells add their proceeds to cash. The money market fund (SNOXX) is left as is.');
   h += row('Equity weight', fmt.pct(before.eqValue / before.total), fmt.pct(after.eqValue / after.total), 'Stocks as a share of the whole fund.');
   h += row('Fixed income weight', fmt.pct(before.fiValue / before.total), fmt.pct(after.fiValue / after.total), 'Bond ETFs as a share of the whole fund.');
   const tickers = [...new Set(S.trades.map((t) => t.ticker))];
@@ -2655,6 +2683,10 @@ $('#refreshBtn').addEventListener('click', async () => { toast('Refreshing price
 
 // screener wiring
 attachSearch($('#scrInput'), $('#scrSuggest'), analyze);
+// Overview shortcut into Trade Lab
+const openTradeLab = (sym) => { if (!sym) return show('screener'); show('screener'); analyze(sym); setTimeout(() => $('#tradeCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 900); };
+attachSearch($('#tlCtaQ'), $('#tlCtaSug'), openTradeLab);
+$('#tlCta').addEventListener('submit', async (e) => { e.preventDefault(); openTradeLab(await resolveSymbol($('#tlCtaQ').value)); });
 $('#scrGo').addEventListener('click', async () => analyze(await resolveSymbol($('#scrInput').value)));
 $$('#sideToggle button').forEach((b) => b.addEventListener('click', () => { S.trade.side = b.dataset.v; syncTradePanel(); }));
 $$('#amtMode button').forEach((b) => b.addEventListener('click', () => { S.trade.mode = b.dataset.v; $('#amtInput').value = ''; syncTradePanel(); }));
@@ -3019,9 +3051,10 @@ function scrappyRender() {
   }
   box.innerHTML = SC.msgs.map((m, i) => m.role === 'user' ? `<div class="sc-msg me">${esc(m.content)}</div>`
     : m.typing ? `<div class="sc-msg bot" data-typing="${i}"></div>`
-    : `<div class="sc-msg bot${m.error ? ' err' : ''}">${m.error ? esc(m.content) : scrappyMd(m.content)}${m.meta ? `<div class="sc-meta">${esc(m.meta)}</div>` : ''}</div>`).join('')
+    : `<div class="sc-msg bot${m.error ? ' err' : ''}">${m.error ? esc(m.content) : scrappyMd(m.content)}${m.meta ? `<div class="sc-meta">${esc(m.meta)}</div>` : ''}</div>${i === SC.msgs.length - 1 && !SC.busy && !m.error ? scrappyChipsHTML(m) : ''}`).join('')
     + (SC.busy ? `<div class="sc-msg bot sc-typing"><span></span><span></span><span></span><em>${esc(SC.busyText || 'Thinking…')}</em></div>` : '');
   box.scrollTop = box.scrollHeight;
+  scrappyBindChips(box);
   const tEl = $('[data-typing]', box);
   if (tEl) scrappyType(SC.msgs[+tEl.dataset.typing], tEl);
 }
@@ -3035,6 +3068,7 @@ function scrappyType(m, el) {
     m.typing = false; m.shown = 0;
     el.removeAttribute('data-typing');
     el.innerHTML = scrappyMd(full) + (m.meta ? `<div class="sc-meta">${esc(m.meta)}</div>` : '');
+    if (SC.msgs[SC.msgs.length - 1] === m && !el.nextElementSibling?.classList.contains('sc-next')) { el.insertAdjacentHTML('afterend', scrappyChipsHTML(m)); scrappyBindChips(el.parentElement); }
     store.set('scrappyChat', SC.msgs);
     if (box) box.scrollTop = box.scrollHeight;
   };
@@ -3052,6 +3086,17 @@ function scrappyType(m, el) {
   };
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) finish(); else tick();
 }
+function scrappyFallbackFollowUps(ents) {
+  const t = ents?.[0];
+  return t ? [`How has ${t} done vs the S&P 500?`, `Does ${t} pass our IPS checks?`, `How would buying ${t} change our sector weights?`]
+    : ['Which sectors are we most underweight?', 'What are our riskiest positions?', 'How have we done vs the S&P this year?'];
+}
+// clickable next questions under Scrappy's latest answer
+function scrappyChipsHTML(m) {
+  const qs = [...(m.more ? ['Tell me more'] : []), ...(m.followUps || [])];
+  return qs.length ? `<div class="sc-next">${qs.map((q, i) => `<button class="sc-chip${i === 0 && m.more ? ' more' : ''}" data-q="${esc(q)}">${i === 0 && m.more ? '＋ ' : ''}${esc(q)}</button>`).join('')}</div>` : '';
+}
+function scrappyBindChips(root) { $$('.sc-next .sc-chip', root).forEach((b) => b.addEventListener('click', () => scrappyAsk(b.dataset.q === 'Tell me more' ? 'Tell me more about that, in more detail.' : b.dataset.q))); }
 async function scrappyAsk(q) {
   q = String(q || '').trim();
   if (!q || SC.busy) return;
@@ -3065,7 +3110,9 @@ async function scrappyAsk(q) {
     const ctx = await scrappyContext(q);
     SC.busyText = ctx.ents.length ? `Analyzing ${ctx.ents.join(', ')}…` : 'Thinking…'; scrappyRender();
     const r = await getJSON('/api/scrappy', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ question: q, history, context: ctx.text }) }, 60000);
-    SC.msgs.push({ role: 'assistant', content: r.answer || '(no answer)', typing: true, meta: [r.model === 'guardrail' ? '' : r.model, ctx.ents.length && !r.blocked ? 'looked up ' + ctx.ents.join(', ') : ''].filter(Boolean).join(' · ') });
+    const asked = new Set(SC.msgs.filter((m) => m.role === 'user').map((m) => m.content.toLowerCase()));
+    const fu = (r.blocked ? [] : (r.followUps?.length ? r.followUps : scrappyFallbackFollowUps(ctx.ents))).filter((x) => !asked.has(x.toLowerCase())).slice(0, 3);
+    SC.msgs.push({ role: 'assistant', content: r.answer || '(no answer)', typing: true, followUps: fu, more: !r.blocked, meta: [r.model === 'guardrail' ? '' : r.model, ctx.ents.length && !r.blocked ? 'looked up ' + ctx.ents.join(', ') : ''].filter(Boolean).join(' · ') });
   } catch (e) {
     SC.msgs.push({ role: 'assistant', content: e.name === 'AbortError' ? 'That took too long — try again or ask a shorter question.' : String(e.message || e), error: true });
   }

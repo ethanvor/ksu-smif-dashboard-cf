@@ -5,6 +5,7 @@ import * as profile from '../functions/api/profile.js';
 import * as portfolio from '../functions/api/portfolio.js';
 import * as scrappy from '../functions/api/scrappy.js';
 import * as prices from '../functions/api/prices.js';
+import * as spx from '../functions/api/spx.js';
 
 export default {
   async fetch(request, env, ctx) {
@@ -16,6 +17,7 @@ export default {
       if (url.pathname === '/api/portfolio') return await portfolio.onRequest(context);
       if (url.pathname === '/api/scrappy') return await scrappy.onRequest(context);
       if (url.pathname === '/api/prices') return await prices.onRequest(context);
+      if (url.pathname === '/api/spx') return await spx.onRequest(context);
     } catch (e) {
       return new Response(JSON.stringify({ error: String(e?.message || e) }), { status: 500, headers: { 'content-type': 'application/json' } });
     }
@@ -27,6 +29,10 @@ export default {
     }
     // everything else: the static website
     return env.ASSETS.fetch(request);
+  },
+  // Cron trigger (wrangler.jsonc → triggers.crons): refresh the S&P 500 weights from State Street every weekday.
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(spx.refreshSpx(env, 'scheduled').catch((e) => env.SMIF_KV.put('spx-status', JSON.stringify({ ok: false, at: new Date().toISOString(), error: String(e.message || e) }))));
   },
 };
 

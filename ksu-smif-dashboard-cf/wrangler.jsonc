@@ -19,5 +19,8 @@
     { "binding": "SMIF_KV", "id": "28159bcb14dc4e5d9cb1c9805231f154" }
   ],
   "ai": { "binding": "AI" },
+  // refresh the S&P 500 weights from State Street's daily SPY holdings file, every weekday
+  // (13:30 UTC ≈ 8:30 am New York, after the prior day's file is posted; 22:30 UTC as a backup)
+  "triggers": { "crons": ["30 13 * * 1-5", "30 22 * * 1-5"] },
   "observability": { "enabled": true }
 }

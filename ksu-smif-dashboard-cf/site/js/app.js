@@ -6,6 +6,7 @@ import {
   fmt, cls, toGics, SECTORS, CASH_LIKE, sleeveSeries, viewWeeks, calendarYears, trailingPeriods, assetClassOf, verifyPrices,
 } from './analytics.js';
 import { buildHistory, rowsFromSheet, looksLikeTransactions, heldSince, sharesOn } from './history.js';
+import { parseHoldings } from './spx.js';
 
 // ======================================================================
 // State & persistence
@@ -208,8 +209,18 @@ async function loadPortfolio() {
   else { S.base = S.seed; S.source = 'seed'; }
   // reference data always comes from the shipped seed if missing
   ['benchmark', 'spxConstituents', 'snapshotReturns', 'watchlist', 'focusList'].forEach((k) => { if (!S.base[k]) S.base[k] = S.seed[k]; });
+  // latest S&P 500 weights (refreshed every weekday on the server)
+  if (S.api) { try { const r = await getJSON('/api/spx', {}, 5000); S.spxLive = r.spx; S.spxStatus = r.status; } catch { /* keep the stored weights */ } }
+  syncSpx();
   await loadTxHistory();
 }
+// The S&P 500 weights everyone sees come from the latest daily file when there is one, otherwise from the master copy.
+function syncSpx() {
+  const L = S.spxLive; if (!L?.constituents?.length || !S.base) return;
+  S.base.spxConstituents = L.constituents;
+  S.base.benchmark = { ...(S.base.benchmark || {}), sectorWeights: L.sectorWeights, spxAsOf: L.asOf, spxSource: L.source };
+}
+const spxAsOfText = () => { const b = S.base?.benchmark || {}; return b.spxAsOf ? `S&P 500 weights as of ${fdate(b.spxAsOf)}` : 'S&P 500 weights from the master copy'; };
 // Trade history: the officers' latest upload (master store) if any, else the file shipped with the site.
 async function loadTxHistory() {
   let h = null;
@@ -645,6 +656,7 @@ function renderSectorBars(id, basis) {
 // Allocation
 // ======================================================================
 function renderAllocation() {
+  $$('.spx-asof').forEach((e) => { e.textContent = spxAsOfText(); });
   const byS = {};
   calc.rows.forEach((r) => {
     const s = r.assetClass === 'Equity' ? r.sector || 'Other' : r.assetClass;
@@ -749,8 +761,8 @@ function renderPerformance() {
   $('#perfTiles').innerHTML = [
     ['Total unrealized gain', `<span class="${cls(calc.unrealized)}">${fmt.usd(calc.unrealized)}</span>`, `${fmt.spct(calc.unrealizedPct)} on ${fmt.usd(calc.costBasis)} cost`],
     ['Winners vs losers', `${winners} / ${rows.length - winners}`, `${fmt.pct(winners / rows.length, 0)} of positions are up`],
-    ['Best performer', `<span class="up">${best?.ticker}</span>`, `${fmt.spct(best?.ret, 0)} since ${best?.purchaseDate || '—'}`],
-    ['Worst performer', `<span class="down">${worst?.ticker}</span>`, `${fmt.spct(worst?.ret, 0)} since ${worst?.purchaseDate || '—'}`],
+    ['Best performer', `<span class="up">${best?.ticker}</span>`, `${fmt.spct(best?.ret, 0)} since ${best?.purchaseDate ? fdate(best.purchaseDate) : '—'}`],
+    ['Worst performer', `<span class="down">${worst?.ticker}</span>`, `${fmt.spct(worst?.ret, 0)} since ${worst?.purchaseDate ? fdate(worst.purchaseDate) : '—'}`],
   ].map(([l, v, f]) => `<div class="card tile"><div class="label">${l}</div><div class="value">${v}</div><div class="foot">${f}</div></div>`).join('');
 
   const mode = S.perfMode;
@@ -761,28 +773,40 @@ function renderPerformance() {
   const tipFmt = (p) => { const r = sorted[p.dataIndex]; return `<b>${r.ticker}</b> ${esc(r.name)}<br>Return: ${fmt.spct(r.ret)} · ${fmt.usd(r.gl)}<br>Avg cost ${fmt.usdC(r.avgCost)} → ${fmt.usdC(r.price)}<br>Held ${r.days} days (since ${r.purchaseDate ? fdate(r.purchaseDate) : '—'})${mode === 'ann' && r.days < 180 ? '<br><i>Short holding — annualized figure is exaggerated</i>' : ''}`; };
   const valAxis = { type: 'value', ...axisCommon, axisLabel: { ...axisCommon.axisLabel, formatter: mode === 'gl' ? (v) => fmt.big(v) : (v) => fmt.pct(v, 0) } };
   const barData = sorted.map((r) => ({ value: r[key], itemStyle: { color: r[key] >= 0 ? C.up : C.down } }));
+  // hovering a bar, its column or its ticker shows the full details and enlarges that bar's value + ticker
+  const axisTip = { ...tooltipBase, trigger: 'axis', position: (pt, _p, _d, _r, sz) => [Math.min(pt[0] + 14, sz.viewSize[0] - sz.contentSize[0] - 4), Math.max(4, Math.min(pt[1], sz.viewSize[1] * 0.62) - sz.contentSize[1] - 14)], axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(255,196,37,0.08)' } }, formatter: (ps) => tipFmt([].concat(ps)[0]) };
+  const tickPointer = { label: { show: true, fontFamily: baseText.fontFamily, fontSize: 13, fontWeight: 700, color: '#111', backgroundColor: C.gold || '#FFC425', padding: [4, 8], borderRadius: 4, formatter: (p) => { const r = sorted.find((x) => x.ticker === p.value); return r ? `${r.ticker} · ${f(r[key])}` : p.value; } } };
+  const hoverLabel = { emphasis: { focus: 'self', label: { show: true, fontSize: 12, fontWeight: 700, color: C.ink || '#fff', formatter: (p) => f(p.value) } } };
+  const clickTicker = (p) => openStock(p.componentType === 'series' ? sorted[p.dataIndex]?.ticker : p.value);
   const dom = document.getElementById('chPerfBar');
   if (isMobile()) {
     // phones: horizontal bars so every ticker label fits
     dom.style.height = Math.max(420, sorted.length * 20 + 60) + 'px';
     setChart('chPerfBar', {
       grid: { left: 4, right: 52, top: 8, bottom: 24 },
-      tooltip: { ...tooltipBase, trigger: 'item', formatter: tipFmt, confine: true },
+      tooltip: { ...axisTip, confine: true },
       xAxis: valAxis,
-      yAxis: { type: 'category', data: sorted.map((r) => r.ticker), inverse: true, ...axisCommon, splitLine: { show: false }, axisLabel: { color: C.ink2, fontSize: 10, interval: 0 } },
-      series: [{ type: 'bar', barWidth: '62%', data: barData.map((d) => ({ ...d, itemStyle: { ...d.itemStyle, borderRadius: d.value >= 0 ? [0, 3, 3, 0] : [3, 0, 0, 3] } })),
+      yAxis: { type: 'category', data: sorted.map((r) => r.ticker), inverse: true, ...axisCommon, triggerEvent: true, axisPointer: tickPointer, splitLine: { show: false }, axisLabel: { color: C.ink2, fontSize: 10, interval: 0 } },
+      series: [{ type: 'bar', barWidth: '62%', ...hoverLabel, data: barData.map((d) => ({ ...d, itemStyle: { ...d.itemStyle, borderRadius: d.value >= 0 ? [0, 3, 3, 0] : [3, 0, 0, 3] } })),
         label: { show: true, position: 'right', color: C.muted, fontSize: 9, formatter: (p) => f(p.value) } }],
-    }, (p) => openStock(sorted[p.dataIndex]?.ticker));
+    }, clickTicker);
   } else {
     dom.style.height = '';
     setChart('chPerfBar', {
       grid: { left: 60, right: 20, top: 30, bottom: 60 },
-      tooltip: { ...tooltipBase, trigger: 'item', formatter: tipFmt },
-      xAxis: { type: 'category', data: sorted.map((r) => r.ticker), ...axisCommon, splitLine: { show: false }, axisLabel: { color: C.ink2, rotate: 60, fontSize: 10, interval: 0 } },
+      tooltip: axisTip,
+      xAxis: { type: 'category', data: sorted.map((r) => r.ticker), ...axisCommon, triggerEvent: true, axisPointer: tickPointer, splitLine: { show: false }, axisLabel: { color: C.ink2, rotate: 60, fontSize: 10, interval: 0 } },
       yAxis: valAxis,
-      series: [{ type: 'bar', barMaxWidth: 22, data: barData.map((d) => ({ ...d, itemStyle: { ...d.itemStyle, borderRadius: d.value >= 0 ? [4, 4, 0, 0] : [0, 0, 4, 4] } })),
+      series: [{ type: 'bar', barMaxWidth: 22, ...hoverLabel, data: barData.map((d) => ({ ...d, itemStyle: { ...d.itemStyle, borderRadius: d.value >= 0 ? [4, 4, 0, 0] : [0, 0, 4, 4] } })),
         label: { show: true, position: 'top', color: C.muted, fontSize: 9, formatter: (p) => (p.dataIndex < 3 || p.dataIndex > sorted.length - 4 ? f(p.value) : '') } }],
-    }, (p) => openStock(sorted[p.dataIndex]?.ticker));
+    }, clickTicker);
+  }
+  // the ticker labels under/beside the chart sit outside the plot area, so wire them up by hand
+  const chB = chart('chPerfBar');
+  if (chB) {
+    chB.off('mouseover'); chB.off('mouseout');
+    chB.on('mouseover', (p) => { if (p.componentType !== 'xAxis' && p.componentType !== 'yAxis') return; const i = sorted.findIndex((r) => r.ticker === p.value); if (i < 0) return; chB.dispatchAction({ type: 'downplay', seriesIndex: 0 }); chB.dispatchAction({ type: 'highlight', seriesIndex: 0, dataIndex: i }); chB.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex: i }); });
+    chB.on('mouseout', (p) => { if (p.componentType !== 'xAxis' && p.componentType !== 'yAxis') return; chB.dispatchAction({ type: 'downplay', seriesIndex: 0 }); chB.dispatchAction({ type: 'hideTip' }); });
   }
   chart('chPerfBar').resize();
 
@@ -1756,7 +1780,7 @@ function openImpactPopup() {
   b.classList.add('wide');
   $('#impClose', b).onclick = closeModal;
   const NOTE = {
-    eq: '<b>Equities only.</b> Each sector as a share of our stock portfolio — bonds, money market and cash left out. This is the basis the IPS sector rules and the Weighting tab use, and the like-for-like comparison with the all-stock S&amp;P 500.',
+    eq: '<b>Equities only.</b> Each sector as a share of our stock portfolio — bonds, money market and cash left out. This is the basis the IPS sector rules and the Holdings &amp; Weights tab use, and the like-for-like comparison with the all-stock S&amp;P 500.',
     tot: '<b>Whole fund.</b> Each sector as a share of everything we hold, including bonds, money market and cash. Weights are lower because the fund is not 100% stocks, so they aren\'t directly comparable to the S&amp;P 500 and the IPS check doesn\'t apply here.',
   };
   const setBasis = (v) => { $('#impRows', b).innerHTML = rowsFor(v); $('#impBasisNote', b).innerHTML = NOTE[v]; $$('#impBasis button', b).forEach((x) => x.classList.toggle('on', x.dataset.v === v)); };
@@ -1988,6 +2012,7 @@ function confirmPublish(port, note, after) {
 }
 
 function renderData() {
+  renderSpxCard();
   const m = S.base.meta || {};
   const rcEl = document.getElementById('reconCard');
   if (rcEl) rcEl.innerHTML = S.hist
@@ -2477,6 +2502,49 @@ function downloadPositions() {
   XLSX.utils.book_append_sheet(wb, ins, 'Instructions');
   XLSX.writeFile(wb, `SMIF_Positions_${p.meta?.asOf || 'current'}.xlsx`);
 }
+// ---------- S&P 500 weights: status card, refresh button and upload review ----------
+function renderSpxCard() {
+  const el = $('#spxCard'); if (!el) return;
+  const b = S.base.benchmark || {}, st = S.spxStatus;
+  el.innerHTML = `<div class="spx-row"><div><b>${b.spxAsOf ? `As of ${fdate(b.spxAsOf)}` : 'From the master copy'}</b><span>${esc(b.spxSource || 'Stored with the portfolio — no daily file yet')} · ${(S.base.spxConstituents || []).length} stocks</span>
+    ${st && !st.ok ? `<span class="spx-err">Last automatic refresh failed (${esc(fdate(st.at.slice(0, 10)))}): ${esc(st.error || '')}. Upload the file below instead.</span>` : st?.at ? `<span>Last checked ${esc(new Date(st.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</span>` : ''}</div>
+    <button class="btn sm" id="spxRefresh">↻ Refresh now</button></div>`;
+  $('#spxRefresh').onclick = () => spxPasscode('Refresh the S&P 500 weights from State Street now?', async (k) => {
+    const r = await getJSON('/api/spx', { method: 'POST', headers: { 'content-type': 'application/json', 'x-admin-key': k }, body: JSON.stringify({ action: 'refresh' }) }, 30000);
+    const g = await getJSON('/api/spx', { cache: 'no-store' }, 8000); S.spxLive = g.spx; S.spxStatus = g.status;
+    refreshAll(); toast(`S&P 500 weights updated — as of ${fdate(r.asOf)}`);
+  });
+}
+function spxPasscode(title, run) {
+  const b = modal(`<h2>${esc(title)}</h2><label class="field mt">Admin passcode<input class="input" id="spxKey" type="password" value="${esc(S.settings.key || store.sget('key') || '')}" /></label><div class="row mt"><button class="btn primary" id="spxGo">Continue</button><button class="btn" id="spxNo">Cancel</button></div>`);
+  $('#spxNo', b).onclick = closeModal;
+  $('#spxGo', b).onclick = async () => {
+    const k = $('#spxKey', b).value; $('#spxGo', b).disabled = true; $('#spxGo', b).textContent = 'Working…';
+    try { await run(k); closeModal(); } catch (e) { toast(String(e.message || e).includes('401') || /passcode/i.test(e.message) ? 'Wrong passcode' : 'Failed: ' + (e.message || e)); $('#spxGo', b).disabled = false; $('#spxGo', b).textContent = 'Continue'; }
+  };
+}
+function openSpxReview(p, fname) {
+  const old = Object.fromEntries((S.base.spxConstituents || []).map((x) => [x.ticker, x.weight]));
+  const ow = S.base.benchmark?.sectorWeights || {};
+  const held = new Set(S.base.holdings.map((h) => h.ticker));
+  const moves = p.constituents.map((x) => ({ ...x, was: old[x.ticker] ?? 0 })).filter((x) => held.has(x.ticker) || Math.abs(x.weight - x.was) > 0.0015)
+    .sort((a, b) => (held.has(b.ticker) - held.has(a.ticker)) || Math.abs(b.weight - b.was) - Math.abs(a.weight - a.was)).slice(0, 14);
+  const b = modal(`<h2>Update S&amp;P 500 weights</h2>
+    <p style="margin-top:-4px;color:var(--ink-2)">${esc(fname)} · ${p.count} stocks${p.asOf ? ' · as of ' + fdate(p.asOf) : ''}${p.unsectored.length ? ` · ${p.unsectored.length} without a sector` : ''}</p>
+    <div class="grid g-2 mt" style="gap:16px">
+      <div><h3>Sector weights</h3><div class="table-wrap"><table class="imp-table"><thead><tr><th>Sector</th><th class="n">Now</th><th class="n">New</th></tr></thead><tbody>${Object.keys(p.sectorWeights).map((k) => `<tr><td>${esc(k)}</td><td class="n">${fmt.pct(ow[k] || 0, 2)}</td><td class="n"><b>${fmt.pct(p.sectorWeights[k], 2)}</b></td></tr>`).join('')}</tbody></table></div></div>
+      <div><h3>Our holdings &amp; biggest changes</h3><div class="table-wrap"><table class="imp-table"><thead><tr><th>Stock</th><th class="n">Now</th><th class="n">New</th></tr></thead><tbody>${moves.map((x) => `<tr><td>${esc(x.ticker)}${held.has(x.ticker) ? ' <span class="tag gold" style="font-size:10px">Held</span>' : ''}</td><td class="n">${fmt.pct(x.was, 2)}</td><td class="n"><b>${fmt.pct(x.weight, 2)}</b></td></tr>`).join('')}</tbody></table></div></div>
+    </div>
+    <div class="row mt"><button class="btn primary" id="spxPub">Publish for everyone</button><button class="btn" id="spxCancel">Cancel</button></div>`);
+  b.classList.add('wide');
+  $('#spxCancel', b).onclick = closeModal;
+  $('#spxPub', b).onclick = () => spxPasscode('Publish these S&P 500 weights?', async (k) => {
+    await getJSON('/api/spx', { method: 'POST', headers: { 'content-type': 'application/json', 'x-admin-key': k }, body: JSON.stringify({ data: { asOf: p.asOf, constituents: p.constituents, sectorWeights: p.sectorWeights }, source: fname }) }, 30000);
+    S.spxLive = { ...p, source: fname }; S.spxStatus = { ok: true, at: new Date().toISOString(), asOf: p.asOf };
+    refreshAll(); toast('S&P 500 weights published');
+  });
+}
+
 async function handleFile(f) {
   try {
     let parsed;
@@ -2490,6 +2558,13 @@ async function handleFile(f) {
         const aoa = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true });
         const hi = aoa.slice(0, 6).findIndex((r) => looksLikeTransactions(r || []));
         if (hi >= 0) return handleTxHistory(aoa.slice(hi), f.name);
+      }
+      // an S&P 500 holdings file (State Street SPY daily holdings, or a Bloomberg SPX members export)
+      for (const n of wb.SheetNames) {
+        const aoa = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true });
+        if (aoa.length > 400 && aoa.slice(0, 40).some((r) => (r || []).some((c) => /^(ticker|symbol)$/i.test(String(c ?? '').trim())) && (r || []).some((c) => /weight/i.test(String(c ?? ''))))) {
+          return openSpxReview(parseHoldings(aoa, S.base.spxConstituents || []), f.name);
+        }
       }
       parsed = parseWorkbook(XLSX.read(await f.arrayBuffer(), { cellDates: false }));
     }
@@ -2609,8 +2684,9 @@ async function loadHistory() {
 // ======================================================================
 // Routing & wiring
 // ======================================================================
-const renderers = { overview: renderOverview, returns: renderReturns, allocation: renderAllocation, performance: renderPerformance, risk: renderRisk, holdings: renderHoldings, screener: () => { renderTicket(); syncTradePanel(); }, data: renderData };
+const renderers = { overview: renderOverview, returns: renderReturns, allocation: () => { renderAllocation(); renderHoldings(); syncPosMode(); }, performance: renderPerformance, risk: renderRisk, screener: () => { renderTicket(); syncTradePanel(); }, data: renderData };
 function show(view) {
+  if (view === 'holdings') view = 'allocation'; // Holdings and Weighting are one tab now
   if (!renderers[view]) view = 'overview';
   if ($('#modal').classList.contains('open')) closeModal();
   hideTip?.();
@@ -2624,6 +2700,7 @@ function show(view) {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 function refreshAll(resetDraft) {
+  syncSpx();
   recalc();
   if (resetDraft) { S.draft = null; S.draftLog = []; }
   renderStatus();
@@ -2671,6 +2748,15 @@ seg('secBasis', 'secBasis', () => renderSectorBars('chSector', S.secBasis));
 seg('perfClass', 'perfClass', renderPerformance);
 seg('perfMode', 'perfMode', renderPerformance);
 $('#hSearch').addEventListener('input', renderHoldings);
+// Positions card: "By sector" (weights vs the S&P 500) or "All positions" (full detail table)
+function syncPosMode() {
+  const m = S.posMode || 'sector';
+  $$('#posMode button').forEach((b) => b.classList.toggle('on', b.dataset.v === m));
+  $('#posSector').hidden = $('#posSectorWrap').hidden = m !== 'sector';
+  $('#posList').hidden = $('#posListWrap').hidden = m !== 'list';
+  $('#posHint').innerHTML = m === 'sector' ? 'Tap a sector to open it · tap a holding to analyze it · <span class="spx-asof">' + esc(spxAsOfText()) + '</span>' : 'Every position with cost, return and holding period · tap a column to sort';
+}
+$$('#posMode button').forEach((b) => b.addEventListener('click', () => { S.posMode = b.dataset.v; syncPosMode(); }));
 $('#fhSearch').addEventListener('input', renderHistoryLists);
 $('#tlType').addEventListener('change', () => { tlShown = 40; renderHistoryLists(); });
 $('#tlSearch').addEventListener('input', () => { tlShown = 40; renderHistoryLists(); });

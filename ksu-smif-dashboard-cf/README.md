@@ -100,3 +100,11 @@ Everything lives on **Master Copy** ("What can I upload?" card). Nothing is publ
 - It reconciles share counts, first-bought dates and cash against the positions, then **Publish history for everyone**.
 
 Order after a trade: positions first, then the transaction history.
+
+## S&P 500 weights (updated automatically)
+
+The S&P 500 weight of every stock — and the 11 sector weights used for over/underweight and the IPS checks — come from **State Street's daily SPY holdings file** (SPY tracks the S&P 500).
+- A Cloudflare cron trigger (`triggers.crons` in `wrangler.jsonc`) downloads it every weekday at about 8:30 am and 5:30 pm New York time and saves it in KV (`spx-weights`). Everyone sees the new weights on their next visit; the Holdings & Weights tab shows the "as of" date.
+- Master Copy → **S&P 500 weights** shows the date, when it last checked, and any error. **↻ Refresh now** (passcode) pulls it immediately.
+- If State Street ever blocks the automatic download: download the file yourself (ssga.com → SPY → Holdings → *Download All Holdings: Daily*) or export SPX Index members from Bloomberg (Ticker, Weight, GICS Sector), and drop it in the Master Copy upload box. A review shows sector and holding changes before you publish.
+- To point at a different file, add a variable `SPY_HOLDINGS_URL` in the Worker's settings.
